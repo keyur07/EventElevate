@@ -7,6 +7,8 @@ import android.annotation.SuppressLint;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.location.Location;
+import android.location.LocationRequest;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,17 +24,29 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 import android.widget.Toast;
 
 import com.example.eventelevate.Activity.MainActivity;
 import com.example.eventelevate.Adapter.ImageAdapter;
+import com.example.eventelevate.Interfaces.APIInterface;
 import com.example.eventelevate.Manager.AppManager;
+import com.example.eventelevate.Model.EventtypeModel;
+import com.example.eventelevate.Model.ServiceModel;
+import com.example.eventelevate.Model.SignupModel;
 import com.example.eventelevate.R;
+import com.example.eventelevate.Service.RetrofitClient;
+import com.example.eventelevate.Utils.RealPathUtil;
 import com.example.eventelevate.databinding.FragmentCreateBinding;
+import com.google.android.gms.location.LocationCallback;
+import com.google.android.gms.location.LocationResult;
+import com.google.android.gms.location.LocationServices;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.karumi.dexter.Dexter;
 import com.karumi.dexter.MultiplePermissionsReport;
@@ -43,15 +57,26 @@ import com.karumi.dexter.listener.PermissionRequest;
 import com.karumi.dexter.listener.multi.MultiplePermissionsListener;
 import com.karumi.dexter.listener.single.PermissionListener;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.RequestBody;
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 
 public class CreateFragment extends Fragment {
 
     FragmentCreateBinding binding;
+    private static final int LOCATION_PERMISSION_REQUEST_CODE = 1;
     private static final int REQUEST_CODE = 123;
     private ImageAdapter imageAdapter;
+    ArrayList<String> eventtype = new ArrayList<>();
     private List<Uri> selectedImageUris = new ArrayList<>();
+    String[] paymentTypes = new String[]{"Select Payment Type","Hourly", "Per day"};
 
 
     @Override
@@ -65,9 +90,22 @@ public class CreateFragment extends Fragment {
     }
 
     public void init(){
-        ShowBottomDialog();
-      //  getCurrentLocation();
-
+        //  getCurrentLocation();
+        if (ContextCompat.checkSelfPermission(getActivity(),
+                Manifest.permission.ACCESS_FINE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(getActivity(),
+                    new String[]{Manifest.permission.ACCESS_FINE_LOCATION},
+                    LOCATION_PERMISSION_REQUEST_CODE);
+        } else {
+        }
+        binding.btnPublish.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sendData(binding.editTitile.getText().toString(),binding.editPrice.getText().toString(),binding.editDescription.getText().toString(),
+                        binding.editTermsandcondition.getText().toString(),"Kitchener,On,CA");
+            }
+        });
         binding.btnAddImage.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -83,30 +121,14 @@ public class CreateFragment extends Fragment {
                 openGallery();
             }
         });
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(getActivity(), android.R.layout.simple_dropdown_item_1line, paymentTypes);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        binding.editPaymentType.setAdapter(adapter);
+
+        AppManager.showProgress(getActivity());
+        getListOfeventCategory();
+
     }
-
-    private void getCurrentLocation() {
-
-        Dexter.withContext(getActivity()).withPermission(Manifest.permission.ACCESS_FINE_LOCATION).withListener(new PermissionListener() {
-            @Override
-            public void onPermissionGranted(PermissionGrantedResponse permissionGrantedResponse) {
-
-            }
-
-            @Override
-            public void onPermissionDenied(PermissionDeniedResponse permissionDeniedResponse) {
-                showSettingsDialog();
-            }
-
-            @Override
-            public void onPermissionRationaleShouldBeShown(PermissionRequest permissionRequest, PermissionToken permissionToken) {
-                permissionToken.continuePermissionRequest();
-
-            }
-        }).check();
-    }
-
-
     private void showSettingsDialog() {
         AlertDialog.Builder builder = new AlertDialog.Builder(getActivity());
 
@@ -123,29 +145,6 @@ public class CreateFragment extends Fragment {
             dialog.cancel();
         });
         builder.show();
-    }
-    @SuppressLint("MissingInflatedId")
-    private void ShowBottomDialog() {
-
-        BottomSheetDialog bottomSheetDialog = new BottomSheetDialog(getActivity(), R.style.BottomSheetDialog);
-        View bottom = LayoutInflater.from(getActivity()).inflate(R.layout.items_of_create_service_bootom_dialog, null);
-        bottomSheetDialog.setContentView(bottom);
-        bottomSheetDialog.show();
-
-        bottom.findViewById(R.id.btn_Events).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                bottomSheetDialog.dismiss();
-            }
-        });
-
-        bottom.findViewById(R.id.btn_packages).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-
-                bottomSheetDialog.dismiss();
-            }
-        });
     }
 
     private void openGallery() {
@@ -177,6 +176,78 @@ public class CreateFragment extends Fragment {
             binding.horizontal.fullScroll(View.FOCUS_RIGHT);
             binding.txtTotal.setText("Photos: "+imageAdapter.getItemCount()+"/10 - Choose your photos for listing");
         }
+    }
+
+    private void sendData(String title, String price, String decription, String terms, String location) {
+        List<MultipartBody.Part> imageParts = new ArrayList<>();
+
+        for (Uri uri : selectedImageUris) {
+            String realPath = RealPathUtil.getRealPath(getActivity(), uri);
+            String fileName = new File(realPath).getName(); // Extract file name from the real path
+            RequestBody requestFile = RequestBody.create(MediaType.parse("multipart/form-data"), new File(realPath));
+            MultipartBody.Part imagePart = MultipartBody.Part.createFormData("image[]", fileName, requestFile);
+            imageParts.add(imagePart);
+        }
+
+        RequestBody userID = RequestBody.create(MediaType.parse("multipart/form-data"), AppManager.user.getId().toString());
+        RequestBody titleRB = RequestBody.create(MediaType.parse("multipart/form-data"), title);
+        RequestBody paymentTypeRB = RequestBody.create(MediaType.parse("multipart/form-data"), binding.editPaymentType.getSelectedItem().toString());
+        RequestBody priceRB = RequestBody.create(MediaType.parse("multipart/form-data"), price);
+        RequestBody descriptionRB = RequestBody.create(MediaType.parse("multipart/form-data"), decription);
+        RequestBody termsRB = RequestBody.create(MediaType.parse("multipart/form-data"), terms);
+        RequestBody locationRB = RequestBody.create(MediaType.parse("multipart/form-data"), location);
+        RequestBody servicenameRB = RequestBody.create(MediaType.parse("multipart/form-data"), binding.editCategory.getSelectedItem().toString());
+
+        AppManager.showProgress(getActivity());
+
+        APIInterface apiInterface = RetrofitClient.getRetrofitInstance().create(APIInterface.class);
+        Call<SignupModel> call = apiInterface.CreatePost(userID, titleRB, paymentTypeRB, priceRB, descriptionRB, termsRB, locationRB, servicenameRB, imageParts);
+        call.enqueue(new Callback<SignupModel>() {
+            @Override
+            public void onResponse(Call<SignupModel> call, Response<SignupModel> response) {
+                if (response.body() != null && response.body().getStatusCode() == 200) {
+                    AppManager.hideProgress();
+                    Log.e("success", response.body().getMessage());
+                }
+            }
+
+            @Override
+            public void onFailure(Call<SignupModel> call, Throwable t) {
+                AppManager.hideProgress();
+                Log.e("failure", t.getMessage());
+            }
+        });
+    }
+
+
+    private void getListOfeventCategory() {
+        APIInterface apiInterface = RetrofitClient.getRetrofitInstance().create(APIInterface.class);
+        Call<ServiceModel> call = apiInterface.GetServiceType();
+        call.enqueue(new Callback<ServiceModel>() {
+            @Override
+            public void onResponse(Call<ServiceModel> call, Response<ServiceModel> response) {
+
+                AppManager.hideProgress();
+                eventtype.add("Select Service");
+                if(response.body().getStatusCode()==200){
+                    for(int i=0;i<response.body().getServicetype().size();i++){
+                        eventtype.add(response.body().getServicetype().get(i).getServiceName());
+                    }
+                    ArrayAdapter<String> eventadapter = new ArrayAdapter<>(getActivity(), android.R.layout.simple_dropdown_item_1line, eventtype);
+                    eventadapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                    binding.editCategory.setAdapter(eventadapter);
+
+                }else if(response.body().getStatusCode()==201){
+                    Toast.makeText(getContext(), response.body().getMessage(), Toast.LENGTH_SHORT).show();
+                }
+
+            }
+
+            @Override
+            public void onFailure(Call<ServiceModel> call, Throwable t) {
+                AppManager.hideProgress();
+            }
+        });
     }
 
     @Override
