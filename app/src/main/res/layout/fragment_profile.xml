@@ -291,7 +291,7 @@
             </RelativeLayout>
 
             <RelativeLayout
-                android:id="@+id/logout"
+                android:id="@+id/setting"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_margin="10dp"
@@ -303,7 +303,7 @@
                     android:layout_height="wrap_content"
                     android:id="@+id/ic_logout"
                     android:layout_centerVertical="true"
-                    android:src="@drawable/ic_logout_24"
+                    android:src="@drawable/ic_settings_24"
                     android:padding="5dp"
                     app:tint="@color/start_color" />
 
@@ -313,7 +313,7 @@
                     android:layout_centerVertical="true"
                     android:layout_marginStart="10dp"
                     android:fontFamily="@font/robotoregular"
-                    android:text="Logout"
+                    android:text="Setting"
                     android:layout_toRightOf="@+id/ic_logout"
                     android:textColor="@color/black"
                     android:textSize="18sp" />
